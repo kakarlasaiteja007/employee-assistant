@@ -1,0 +1,10 @@
+langchain
+langchain-openai
+langchain-community
+langchain-core
+openai
+rank-bm25
+pypdf
+python-docx
+faiss-cpu
+python-dotenv
