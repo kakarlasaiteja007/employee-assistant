@@ -1,0 +1,11 @@
+{
+    "embedding_model": "text-embedding-3-small",
+    "vector_store": {
+        "type": "faiss",
+        "faiss_path": "vectorstores/faiss_index"
+    },
+    "chunking": {
+        "chunk_size": 500,
+        "chunk_overlap": 100
+    }
+}
