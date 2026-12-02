@@ -4,6 +4,21 @@
         "type": "faiss",
         "faiss_path": "vectorstores/faiss_index"
     },
+    "retrieval": {
+        "top_k": 5,
+        "candidate_k": 20,
+        "bm25_weight": 1.0,
+        "vector_weight": 1.0,
+        "rrf_constant": 60,
+        "bm25": {
+            "k1": 1.5,
+            "b": 0.75,
+            "delta": 1
+        },
+        "reranker": {
+            "top_k": 5
+        }
+    },
     "chunking": {
         "chunk_size": 500,
         "chunk_overlap": 100

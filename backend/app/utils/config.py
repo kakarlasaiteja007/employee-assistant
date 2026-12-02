@@ -24,6 +24,14 @@ def load_config() -> dict[str, Any]:
     return config
 
 
+def get_retrieval_config() -> dict[str, Any]:
+    """Return retrieval settings from the backend configuration."""
+    retrieval_config = load_config().get("retrieval", {})
+    if not isinstance(retrieval_config, dict):
+        raise ValueError("The 'retrieval' configuration must be a JSON object")
+    return retrieval_config
+
+
 def get_openai_api_key() -> str:
     """Load and return the OpenAI API key from the environment or backend .env."""
     load_dotenv(ENV_PATH, override=False)
