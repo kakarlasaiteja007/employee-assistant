@@ -4,6 +4,10 @@ from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from ...utils.config import load_config
+from ...utils.logging import get_logger
+
+
+logger = get_logger(__name__)
 
 
 def chunk_documents(
@@ -32,4 +36,12 @@ def chunk_documents(
         chunk_overlap=overlap,
         add_start_index=True,
     )
-    return splitter.split_documents(list(documents))
+    chunks = splitter.split_documents(list(documents))
+    logger.info(
+        "ingestion.documents_chunked",
+        document_count=len(documents),
+        chunk_count=len(chunks),
+        chunk_size=size,
+        chunk_overlap=overlap,
+    )
+    return chunks

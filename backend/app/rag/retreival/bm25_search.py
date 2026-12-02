@@ -6,6 +6,10 @@ from langchain_core.documents import Document
 from rank_bm25 import BM25Plus
 
 from ...utils.config import get_retrieval_config
+from ...utils.logging import get_logger
+
+
+logger = get_logger(__name__)
 
 
 def tokenize_text(text: str) -> list[str]:
@@ -76,7 +80,13 @@ def bm25_search(
         zip(tokenized_documents, scores),
         key=lambda item: (-float(item[1]), item[0][0]),
     )
-    return [
+    results = [
         (documents[document_index], float(score))
         for ((document_index, _), score) in ranked[:result_limit]
     ]
+    logger.info(
+        "retrieval.bm25_completed",
+        document_count=len(documents),
+        result_count=len(results),
+    )
+    return results

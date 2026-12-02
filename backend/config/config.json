@@ -4,6 +4,9 @@
         "type": "faiss",
         "faiss_path": "vectorstores/faiss_index"
     },
+    "database": {
+        "sqlite_path": "data/db/policy.db"
+    },
     "retrieval": {
         "top_k": 5,
         "candidate_k": 20,

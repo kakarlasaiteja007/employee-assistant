@@ -2,31 +2,45 @@ from pathlib import Path
 from typing import Iterable
 
 from docx import Document as WordDocument
+from docx.opc.exceptions import PackageNotFoundError
 from langchain_core.documents import Document
 from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 
+from ...utils.logging import get_logger
 
 SUPPORTED_EXTENSIONS = {".docx", ".pdf"}
+logger = get_logger(__name__)
 
 
 def load_pdf(file_path: str | Path) -> list[Document]:
     """Load a PDF into one LangChain document per page."""
     path = Path(file_path)
-    reader = PdfReader(str(path))
-    source = str(path.resolve())
-    return [
-        Document(
-            page_content=page.extract_text() or "",
-            metadata={"source": source, "page": page_number},
-        )
-        for page_number, page in enumerate(reader.pages)
-    ]
+    try:
+        reader = PdfReader(str(path))
+        source = str(path.resolve())
+        documents = [
+            Document(
+                page_content=page.extract_text() or "",
+                metadata={"source": source, "page": page_number},
+            )
+            for page_number, page in enumerate(reader.pages)
+        ]
+    except (OSError, PdfReadError) as error:
+        logger.error("ingestion.pdf_load_failed", error_type=type(error).__name__)
+        raise
+    logger.info("ingestion.pdf_loaded", page_count=len(documents))
+    return documents
 
 
 def load_docx(file_path: str | Path) -> list[Document]:
     """Load DOCX paragraphs and table contents into a LangChain document."""
     path = Path(file_path)
-    word_document = WordDocument(str(path))
+    try:
+        word_document = WordDocument(str(path))
+    except (OSError, PackageNotFoundError) as error:
+        logger.error("ingestion.docx_load_failed", error_type=type(error).__name__)
+        raise
     content = [paragraph.text for paragraph in word_document.paragraphs if paragraph.text.strip()]
     content.extend(
         "\t".join(cell.text.strip() for cell in row.cells)
@@ -36,7 +50,9 @@ def load_docx(file_path: str | Path) -> list[Document]:
     )
     text = "\n".join(content)
     if not text.strip():
+        logger.warning("ingestion.empty_document", document_type="docx")
         return []
+    logger.info("ingestion.docx_loaded")
     return [Document(page_content=text, metadata={"source": str(path.resolve())})]
 
 
@@ -64,5 +80,11 @@ def load_documents(source: str | Path | Iterable[str | Path]) -> list[Document]:
         elif extension == ".docx":
             documents.extend(load_docx(path))
         else:
+            logger.warning("ingestion.unsupported_document_type")
             raise ValueError(f"Unsupported document type {extension!r} for {path}")
+    logger.info(
+        "ingestion.documents_loaded",
+        file_count=len(paths),
+        document_count=len(documents),
+    )
     return documents

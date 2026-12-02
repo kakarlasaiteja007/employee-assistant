@@ -4,9 +4,11 @@ from langchain_core.documents import Document
 from rank_bm25 import BM25Plus
 
 from ...utils.config import get_retrieval_config
+from ...utils.logging import get_logger
 from .bm25_search import _get_bm25_parameters, tokenize_text
 
 
+logger = get_logger(__name__)
 DocumentCandidate = Document | tuple[Document, float]
 
 
@@ -69,7 +71,13 @@ def rerank_documents(
     )
     if result_limit is not None:
         ranked = ranked[:result_limit]
-    return [
+    results = [
         (documents[document_index], float(score))
         for ((document_index, _), score) in ranked
     ]
+    logger.info(
+        "retrieval.reranking_completed",
+        candidate_count=len(candidates),
+        result_count=len(results),
+    )
+    return results

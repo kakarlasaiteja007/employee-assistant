@@ -5,10 +5,12 @@ from typing import Any
 
 from dotenv import load_dotenv
 
+from .logging import get_logger
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 CONFIG_PATH = BACKEND_DIR / "config" / "config.json"
 ENV_PATH = BACKEND_DIR / ".env"
+logger = get_logger(__name__)
 
 
 def load_config() -> dict[str, Any]:
@@ -17,9 +19,11 @@ def load_config() -> dict[str, Any]:
         with CONFIG_PATH.open(encoding="utf-8") as config_file:
             config = json.load(config_file)
     except (OSError, json.JSONDecodeError) as error:
+        logger.error("config.load_failed", error_type=type(error).__name__)
         raise RuntimeError(f"Unable to load configuration from {CONFIG_PATH}") from error
 
     if not isinstance(config, dict):
+        logger.error("config.invalid_format")
         raise ValueError(f"Configuration in {CONFIG_PATH} must be a JSON object")
     return config
 
@@ -37,6 +41,7 @@ def get_openai_api_key() -> str:
     load_dotenv(ENV_PATH, override=False)
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     if not api_key:
+        logger.warning("config.openai_api_key_missing")
         raise RuntimeError(
             f"OPENAI_API_KEY is not set. Add it to {ENV_PATH} or the process environment."
         )

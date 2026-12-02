@@ -8,8 +8,12 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 from ...utils.config import get_retrieval_config
+from ...utils.logging import get_logger
 from .bm25_search import bm25_search
 from .vector_search import vector_search
+
+
+logger = get_logger(__name__)
 
 
 def _document_key(document: Document) -> str:
@@ -117,7 +121,14 @@ def hybrid_search(
         fused_scores,
         key=lambda key: -fused_scores[key],
     )
-    return [
+    results = [
         (ranked_documents[key], fused_scores[key])
         for key in ranked_keys[:result_limit]
     ]
+    logger.info(
+        "retrieval.hybrid_completed",
+        lexical_count=len(lexical_results),
+        vector_count=len(vector_results),
+        result_count=len(results),
+    )
+    return results

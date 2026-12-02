@@ -1,3 +1,4 @@
 backend/.env
 backend/myenv
 __pycache__/
+backend/data/db/

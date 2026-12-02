@@ -7,6 +7,10 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 from .config import BACKEND_DIR, load_config
+from .logging import get_logger
+
+
+logger = get_logger(__name__)
 
 
 def store_embeddings(
@@ -66,5 +70,10 @@ def store_embeddings(
         embedding=embedding_model,
         metadatas=[document.metadata for document in documents],
     )
-    vector_store.save_local(str(store_path))
+    try:
+        vector_store.save_local(str(store_path))
+    except OSError as error:
+        logger.error("faiss.save_failed", error_type=type(error).__name__)
+        raise
+    logger.info("faiss.index_saved", document_count=len(documents), dimensions=dimensions)
     return store_path
