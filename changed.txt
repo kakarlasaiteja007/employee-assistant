@@ -4,9 +4,9 @@ EMPLOYEE ASSISTANT - PROJECT HANDOFF
 Purpose
 -------
 This file summarizes the application work completed in this conversation. Read it
-as project context before changing the RAG ingestion, retrieval, logging, or local
-SQLite utilities. The app is a work in progress; this is not a production launch
-checklist or a claim that every feature has been deployed.
+as project context before changing the RAG ingestion, retrieval, or logging. The
+app is a work in progress; this is not a production launch checklist or a claim
+that every feature has been deployed.
 
 Current scope and important boundaries
 ---------------------------------------
@@ -15,22 +15,22 @@ Current scope and important boundaries
 - The retrieval package is currently spelled `backend/app/rag/retreival/`.
   Preserve that spelling in imports unless performing a deliberate package-wide
   rename.
-- Local SQLite storage is prepared for FAQs and future tables. Retrieval does NOT
-  read from SQLite yet; leave that integration for a future task.
 - No FastAPI endpoints or UI serving layer have been implemented yet.
 - OpenAI embedding/query operations require `OPENAI_API_KEY` in `backend/.env`
   or the process environment and can incur API charges. Do not commit credentials.
 - The FAISS index is local. LangChain's saved docstore uses pickle; only load an
   index from a trusted source.
-- SQLite sample FAQ answers are fictional examples, not authoritative company policy.
+- SQLite utilities, tests, configuration, and documentation were removed; no
+  database integration is used by retrieval. Existing local database files were
+  not deleted and the old database-specific ignore rule was removed.
 
 Configuration and environment
 -----------------------------
 - `backend/config/config.json`
   Central configuration:
   - Embeddings: `text-embedding-3-small`.
+  - Chat model: `gpt-4o-mini`.
   - Vector store: FAISS at `vectorstores/faiss_index`, resolved relative to backend.
-  - SQLite: `data/db/policy.db`, resolved relative to backend.
   - Retrieval: `top_k`, hybrid `candidate_k`, BM25/vector weights, RRF constant,
     BM25Plus `k1`, `b`, integer `delta`, and reranker `top_k`.
   - Chunking: `chunk_size` and `chunk_overlap`.
@@ -41,11 +41,9 @@ Configuration and environment
   `OPENAI_API_KEY=...`; never put real credentials in the repository.
 - `backend/.env.example` documents the key name with a placeholder.
 - `.vscode/settings.json` points VS Code at `backend/myenv/Scripts/python.exe`.
-- `.gitignore` excludes local env/venv, all `__pycache__/` folders, and the default
-  SQLite directory `backend/data/db/`.
-- `backend/requirements.txt` lists LangChain/OpenAI, PDF/DOCX, FAISS, BM25,
-  python-dotenv, and structlog dependencies. SQLite uses Python's built-in
-  `sqlite3` and needs no package.
+- `.gitignore` excludes local env/venv and all `__pycache__/` folders.
+- `backend/requirements.txt` lists LangChain/LangGraph, OpenAI, PDF/DOCX, FAISS,
+  BM25, python-dotenv, and structlog dependencies.
 
 Logging policy
 --------------
@@ -55,10 +53,10 @@ Logging policy
 - `backend/app/utils/logging.py` configures structlog JSON events to stderr and
   exposes `get_logger(component)`. It avoids replacing host logging handlers when
   structlog is already configured.
-- Core ingestion, embedding, FAISS, retrieval, config, and SQLite operations emit
+- Core ingestion, embedding, FAISS, retrieval, chat, and config operations emit
   operational metadata (for example counts and error types). Do not log API keys,
-  document/query text, embedding values, or sensitive database contents.
-- `README.md` documents logging setup and SQLite usage.
+  document/query text, or embedding values.
+- `README.md` documents logging setup and chat usage.
 
 Ingestion and vector storage
 ----------------------------
@@ -79,9 +77,7 @@ Ingestion and vector storage
   supplied vectors and persists a LangChain FAISS index at the configured path.
   It accepts precomputed vectors and does not invoke retrieval. If no embedding
   client is supplied, it creates one for future query support.
-- `backend/resources/sample_employee_handbook.pdf` and
-  `backend/resources/sample_employee_benefits.docx` are original sample test data
-  for loader/chunker/notebook demonstrations.
+- `backend/resources/` contains PDF and DOCX policy documents for ingestion.
 - `backend/notebooks/rag.ipynb` walks through loading, chunking, local BM25,
   optional embedding and FAISS persistence, vector search, hybrid search, and
   reranking. It skips OpenAI operations without a key. Running the embedding cell
@@ -104,50 +100,41 @@ Retrieval and ranking
 - `backend/app/rag/retreival/reranker.py`
   Reranks Documents or (Document, prior score) candidates with configured
   BM25Plus parameters and reranker top_k; ties retain input order.
-- Vector/hybrid search need a persisted FAISS index. SQLite is intentionally not
-  used by any retrieval method yet.
-
-SQLite setup and usage
-----------------------
-- `backend/app/utils/sqlite_db.py`
-  Uses built-in sqlite3. Main APIs:
-  - `get_database_path(db_path=None)`: configured path or explicit path.
-  - `create_table(table, columns, primary_key=None, required_columns=..., db_path=None)`:
-    create a missing table from validated basic SQLite column types.
-  - `insert_rows(table, rows, db_path=None)`: transactional batch insert using
-    parameterized values; row mappings must share column names.
-  - `fetch_rows(table, columns=None, filters=None, order_by=None, limit=100,
-    offset=0, db_path=None)`: read-only query returning dictionaries. Use a
-    unique `order_by` for stable pagination.
-  - `initialize_database(db_path=None)`: create the `policy_faq` table only.
-  - `seed_sample_faqs(db_path=None)`: optionally add fictional office/HR/leave
-    examples, without duplicating questions or overwriting existing answers.
-- SQL identifiers are restricted to alphanumeric/underscore names; data values
-  are bound parameters. Schema migrations are not implemented: `create_table`
-  only creates absent tables.
-- From `backend/`, initialize the empty table with:
-  `.\myenv\Scripts\python.exe -m app.utils.sqlite_db`
-- To also seed sample FAQ rows:
-  `.\myenv\Scripts\python.exe -m app.utils.sqlite_db --seed-sample-faqs`
-- Default DB directory is gitignored. If using a custom database path, ensure the
-  database and SQLite sidecar files are not committed.
+- Vector/hybrid search need a persisted FAISS index.
+- `backend/app/rag/chat_chain.py`
+  `create_chat_chain()` builds a reusable BM25+FAISS chat chain; `get_chat_chain()`
+  caches one instance for frontends. The chain loads BM25 documents from the
+  FAISS docstore, rewrites follow-up questions for retrieval, and returns
+  `answer`, `sources`, and `summary`. Invoke it with `{"question": ...}` and
+  `config={"configurable": {"thread_id": ...}}`; use a unique thread ID per chat.
+  LangGraph checkpoints maintain per-thread history and a rolling summary in
+  process memory only. By default, older turns are summarized when eight prior
+  messages accumulate, retaining four prior messages. `get_history(thread_id)`
+  and `get_summary(thread_id)` expose the retained state.
+- `backend/app/chat_cli.py` provides a command-line chat using the same chain
+  interface intended for the upcoming Streamlit UI. From `backend/`, run
+  `.\myenv\Scripts\python.exe -m app.chat_cli`; `/summary` displays the summary
+  and `/quit` or `/exit` ends the chat.
 
 Tests and validation
 --------------------
 - `backend/tests/test_logging.py` checks JSON log output, safe log fields, and
   logging/error propagation for core operations.
-- `backend/tests/test_sqlite_db.py` tests initialization, idempotent sample
-  seeding, generic table/row operations, filtering/pagination, SQL identifier
-  safety, transaction rollback, read-only behavior, and configured paths.
+- `backend/tests/test_chat_chain.py` checks hybrid retrieval invocation, sources,
+  per-session history, rolling summaries, and invalid input.
 - Run all tests from `backend/`:
   `.\myenv\Scripts\python.exe -m unittest discover -s tests -v`
+- The eight backend tests passed after the chat implementation, using fake
+  models for chat tests. Live OpenAI chat was not tested.
+- A reported editor compilation issue in `chat_chain.py` remains unconfirmed:
+  Python `py_compile` succeeded and Pyright reported no errors using the backend
+  environment. Request the exact editor diagnostics before attempting a fix.
 - Recent verification also exercised PDF/DOCX ingestion, chunking, temporary
   FAISS persistence/loading, BM25, vector search, hybrid fusion, and reranking.
 
 Future-agent guidance
 ---------------------
 - Follow `AGENTS.md` for mandatory logging and sensitive-data constraints.
-- Keep SQLite utilities independent of retrieval until explicitly requested.
 - Prefer temporary paths and fake embeddings for tests; avoid API calls and avoid
   overwriting the configured local FAISS index unless the user asks.
 - Preserve existing user/worktree changes; inspect git status before editing.

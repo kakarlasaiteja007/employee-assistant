@@ -13,45 +13,41 @@ Future FastAPI entry points can configure structlog before importing application
 modules to integrate with their standard-library or Uvicorn logging setup.
 Existing Uvicorn handlers are not modified by the default configuration.
 
-## Local SQLite database
+## RAG chat
 
-SQLite is included with Python; no additional package is required. The database
-path is configured by `database.sqlite_path` in `backend/config/config.json`.
-Relative paths are resolved from `backend/`. The default database directory is
-gitignored.
+The shared chat chain combines BM25 and FAISS retrieval, answers with the
+configured OpenAI chat model, and keeps LangChain message history per session.
+Older turns are compacted into a rolling summary after eight messages; the summary
+and recent turns are used for follow-up questions. Session state is checkpointed
+in memory for the lifetime of the Python process.
 
-From `backend/`, create the `policy_faq` table without inserting data:
+Set `OPENAI_API_KEY` in `backend/.env` or the process environment and ensure the
+configured FAISS index exists. From `backend/`, start the command-line chat with:
 
 ```powershell
-.\myenv\Scripts\python.exe -m app.utils.sqlite_db
+.\myenv\Scripts\python.exe -m app.chat_cli
 ```
 
-Add the optional sample office and HR FAQs by using `--seed-sample-faqs`.
-These are fictional examples, not your company's policies. Repeating this
-command does not duplicate sample questions or overwrite existing answers.
-
-The utilities can also be called from application code:
+The same chain can be called from a future Streamlit chat. Keep a distinct thread
+ID in `st.session_state` for each UI chat, and reuse the process-wide chain:
 
 ```python
-from app.utils.sqlite_db import create_table, fetch_rows, initialize_database, insert_rows
+from uuid import uuid4
+import streamlit as st
 
-initialize_database()
-insert_rows("policy_faq", [{"question": "Example?", "answer": "Example answer."}])
-faqs = fetch_rows("policy_faq", columns=("id", "question", "answer"), order_by="id", limit=25)
+from app.rag.chat_chain import get_chat_chain
 
-create_table(
-    "policy_categories",
-    {"id": "INTEGER", "name": "TEXT"},
-    primary_key="id",
-    required_columns=("name",),
+if "chat_session_id" not in st.session_state:
+    st.session_state.chat_session_id = str(uuid4())
+
+chat = get_chat_chain()
+response = chat.invoke(
+    {"question": prompt},
+    config={"configurable": {"thread_id": st.session_state.chat_session_id}},
 )
-insert_rows("policy_categories", [{"name": "Benefits"}])
-categories = fetch_rows("policy_categories", filters={"name": "Benefits"})
+st.write(response["answer"])
 ```
 
-`fetch_rows` opens the database read-only, supports `order_by`, `limit`, and
-`offset`, and returns dictionaries. Specify a unique `order_by` column for
-stable pagination. Identifiers are validated and values are parameterized.
-`create_table` only creates missing tables; it does not migrate existing schemas.
-For paths outside the default gitignored directory, ensure the database files
-and their SQLite sidecar files are excluded from version control.
+`response` also includes retrieved `sources` and the current rolling `summary`.
+The chain exposes `get_history(thread_id)` and `get_summary(thread_id)` for
+rendering conversation state in the UI.

@@ -1,11 +1,9 @@
 {
     "embedding_model": "text-embedding-3-small",
+    "chat_model": "gpt-4o-mini",
     "vector_store": {
         "type": "faiss",
         "faiss_path": "vectorstores/faiss_index"
-    },
-    "database": {
-        "sqlite_path": "data/db/policy.db"
     },
     "retrieval": {
         "top_k": 5,
