@@ -1,9 +1,12 @@
 import unittest
-from unittest.mock import patch
+from contextlib import redirect_stdout
+from io import StringIO
+from unittest.mock import Mock, patch
 
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
+from app import chat_cli
 from app.rag import chat_chain
 
 
@@ -118,6 +121,22 @@ class RAGChatChainTests(unittest.TestCase):
                 {"question": "How do I request leave?"},
                 config={"configurable": {}},
             )
+
+
+class ChatCLITests(unittest.TestCase):
+    def test_answer_has_blank_lines_with_and_without_sources(self):
+        for sources in ([], [{"source": "policy.pdf", "page": 2}]):
+            with self.subTest(sources=sources):
+                chat = Mock()
+                chat.invoke.return_value = {"answer": "Policy answer.", "sources": sources}
+                output = StringIO()
+                with patch.object(chat_cli, "get_chat_chain", return_value=chat):
+                    with patch("builtins.input", side_effect=["Question", "/quit"]):
+                        with redirect_stdout(output):
+                            chat_cli.main()
+                self.assertIn("\n\nAssistant: Policy answer.\n\n", output.getvalue())
+                if sources:
+                    self.assertIn("Sources: policy.pdf (page 2)\n", output.getvalue())
 
 
 if __name__ == "__main__":

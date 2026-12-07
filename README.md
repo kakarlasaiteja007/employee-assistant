@@ -1,6 +1,23 @@
 # employee-assistant
 An interactive chat assistant designed to help employees know about various policies in the company they are working in. 
 
+## Running the UI
+
+From the repository root, create a shared environment and start the app:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run frontend\app.py
+```
+
+Set `OPENAI_API_KEY` in `backend/.env` or the process environment. The sidebar
+lists supported documents in `backend/resources`; **Reload index** re-embeds them
+and overwrites the configured FAISS index. Embedding and chat calls can incur API
+charges. Only load a FAISS index from a trusted source because its docstore uses
+pickle. After an index reload, displayed messages remain, but the model's
+in-memory conversation context resets.
+
 ## Logging
 
 The backend uses `structlog` for structured JSON application logs on stderr.
@@ -22,32 +39,11 @@ and recent turns are used for follow-up questions. Session state is checkpointed
 in memory for the lifetime of the Python process.
 
 Set `OPENAI_API_KEY` in `backend/.env` or the process environment and ensure the
-configured FAISS index exists. From `backend/`, start the command-line chat with:
+configured FAISS index exists. From the repository root, start the command-line
+chat using the same environment:
 
 ```powershell
-.\myenv\Scripts\python.exe -m app.chat_cli
+.\.venv\Scripts\python.exe -m backend.app.chat_cli
 ```
 
-The same chain can be called from a future Streamlit chat. Keep a distinct thread
-ID in `st.session_state` for each UI chat, and reuse the process-wide chain:
-
-```python
-from uuid import uuid4
-import streamlit as st
-
-from app.rag.chat_chain import get_chat_chain
-
-if "chat_session_id" not in st.session_state:
-    st.session_state.chat_session_id = str(uuid4())
-
-chat = get_chat_chain()
-response = chat.invoke(
-    {"question": prompt},
-    config={"configurable": {"thread_id": st.session_state.chat_session_id}},
-)
-st.write(response["answer"])
-```
-
-`response` also includes retrieved `sources` and the current rolling `summary`.
-The chain exposes `get_history(thread_id)` and `get_summary(thread_id)` for
-rendering conversation state in the UI.
+The Streamlit UI uses the same chain, with a separate thread ID for each chat.

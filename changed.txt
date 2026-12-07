@@ -15,7 +15,7 @@ Current scope and important boundaries
 - The retrieval package is currently spelled `backend/app/rag/retreival/`.
   Preserve that spelling in imports unless performing a deliberate package-wide
   rename.
-- No FastAPI endpoints or UI serving layer have been implemented yet.
+- A Streamlit UI is available; no FastAPI endpoints have been implemented.
 - OpenAI embedding/query operations require `OPENAI_API_KEY` in `backend/.env`
   or the process environment and can incur API charges. Do not commit credentials.
 - The FAISS index is local. LangChain's saved docstore uses pickle; only load an
@@ -40,10 +40,11 @@ Configuration and environment
 - `backend/.env` is ignored and should contain the user's local
   `OPENAI_API_KEY=...`; never put real credentials in the repository.
 - `backend/.env.example` documents the key name with a placeholder.
-- `.vscode/settings.json` points VS Code at `backend/myenv/Scripts/python.exe`.
+- `.vscode/settings.json` points VS Code at the root `.venv/Scripts/python.exe`.
 - `.gitignore` excludes local env/venv and all `__pycache__/` folders.
-- `backend/requirements.txt` lists LangChain/LangGraph, OpenAI, PDF/DOCX, FAISS,
-  BM25, python-dotenv, and structlog dependencies.
+- Root `requirements.txt` lists the shared backend and Streamlit dependencies.
+  The former backend and frontend requirements files were removed. The user will
+  create the shared root `.venv`; setup commands are in `README.md`.
 
 Logging policy
 --------------
@@ -99,7 +100,8 @@ Retrieval and ranking
   fusion. It deduplicates results and returns (Document, fused score) pairs.
 - `backend/app/rag/retreival/reranker.py`
   Reranks Documents or (Document, prior score) candidates with configured
-  BM25Plus parameters and reranker top_k; ties retain input order.
+  BM25Plus parameters and reranker top_k; ties retain input order. The chat
+  chain uses hybrid fusion directly and does not call this separate reranker.
 - Vector/hybrid search need a persisted FAISS index.
 - `backend/app/rag/chat_chain.py`
   `create_chat_chain()` builds a reusable BM25+FAISS chat chain; `get_chat_chain()`
@@ -112,20 +114,49 @@ Retrieval and ranking
   messages accumulate, retaining four prior messages. `get_history(thread_id)`
   and `get_summary(thread_id)` expose the retained state.
 - `backend/app/chat_cli.py` provides a command-line chat using the same chain
-  interface intended for the upcoming Streamlit UI. From `backend/`, run
-  `.\myenv\Scripts\python.exe -m app.chat_cli`; `/summary` displays the summary
-  and `/quit` or `/exit` ends the chat.
+  interface as the Streamlit UI. From the repository root, run
+  `.\.venv\Scripts\python.exe -m backend.app.chat_cli`; `/summary` displays the
+  summary and `/quit` or `/exit` ends the chat. Assistant answers have a blank
+  line before and after the response.
+
+Streamlit UI
+------------
+- `frontend/app.py` is the Streamlit entry point. From the repository root, run
+  `.\.venv\Scripts\python.exe -m streamlit run frontend\app.py`.
+- `frontend/ui_utils.py` lists supported PDF/DOCX files recursively in
+  `backend/resources/`, excluding Office lock files. The sidebar shows file
+  metadata, opens the folder on the host machine, reports index status, and
+  offers Reload index and Clear chat.
+- Reload index uses the existing loaders, chunker, embeddings, and FAISS storage
+  functions. It overwrites the configured index, incurs embedding API costs,
+  and invalidates the UI's cached chain. The UI also detects index file changes.
+- Displayed chat messages remain after an index reload, but the backend
+  conversation context resets; the UI informs the user. Each UI session uses
+  its own thread ID, while the loaded chain is cached across reruns.
+- The document freshness warning detects documents newer than `index.faiss`;
+  it does not detect deleted documents.
+
+Known retrieval observation
+---------------------------
+- The indexed leave-policy entitlement table was split across two chunks, and
+  a general leave-count question ranked those chunks poorly in an offline BM25
+  check. This does not establish the live hybrid result for every query.
 
 Tests and validation
 --------------------
 - `backend/tests/test_logging.py` checks JSON log output, safe log fields, and
   logging/error propagation for core operations.
 - `backend/tests/test_chat_chain.py` checks hybrid retrieval invocation, sources,
-  per-session history, rolling summaries, and invalid input.
-- Run all tests from `backend/`:
-  `.\myenv\Scripts\python.exe -m unittest discover -s tests -v`
-- The eight backend tests passed after the chat implementation, using fake
-  models for chat tests. Live OpenAI chat was not tested.
+  per-session history, rolling summaries, invalid input, and CLI spacing.
+- `frontend/tests/test_ui.py` checks document and index helpers, folder opening,
+  chat state, index reloads, error handling, and cache invalidation with fakes.
+- Run backend tests from `backend/`:
+  `..\.venv\Scripts\python.exe -m unittest discover -s tests -v`
+- Run frontend tests from the repository root:
+  `.\.venv\Scripts\python.exe -m unittest discover -s frontend\tests -v`
+- The latest checks passed 9 backend and 8 frontend tests using an existing
+  environment. Chat and indexing UI tests use fakes; live OpenAI calls were not
+  tested. No new root environment was created during requirements consolidation.
 - A reported editor compilation issue in `chat_chain.py` remains unconfirmed:
   Python `py_compile` succeeded and Pyright reported no errors using the backend
   environment. Request the exact editor diagnostics before attempting a fix.

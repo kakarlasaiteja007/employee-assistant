@@ -27,7 +27,7 @@ def main() -> None:
             {"question": question},
             config={"configurable": {"thread_id": thread_id}},
         )
-        print(f"Assistant: {result['answer']}")
+        print(f"\nAssistant: {result['answer']}\n")
         if result["sources"]:
             labels = [
                 f"{source['source']} (page {source['page']})"
