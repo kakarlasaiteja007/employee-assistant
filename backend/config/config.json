@@ -1,6 +1,22 @@
 {
     "embedding_model": "text-embedding-3-small",
     "chat_model": "gpt-4o-mini",
+    "company": {
+        "name": "KST Tech",
+        "job_hierarchy": "I1 -> I2- > I3 -> M1 -> M2 -> M3 -> COO -> CEO"
+    },
+    "employee": {
+        "employee_id": "1234",
+        "name": "Sai Teja",
+        "department": "Cyber Security",
+        "location": "Hyderabad",
+        "experience": "8 years",
+        "skills": ["Java", "AWS", "React JS", "Python", "Springboot"],
+        "salary": "20 LPA",
+        "job_title": "Senior Software Engineer",
+        "job_rade": "I3",
+        "certifications": ["AWS Practitioner", "Spring Boot Architect", "Gen AI and Agentic AI Specialist", "Javascript Solutions Architect"]
+    },
     "vector_store": {
         "type": "faiss",
         "faiss_path": "vectorstores/faiss_index"

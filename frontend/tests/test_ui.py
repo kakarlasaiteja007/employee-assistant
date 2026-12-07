@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "frontend"))
 
 import ui_utils
+import chat_input
 from backend.app.rag import chat_chain
 
 
@@ -89,9 +90,11 @@ class StreamlitUITests(unittest.TestCase):
         (self.documents / "policy.docx").write_bytes(b"policy")
         self.index = self.root / "index"
         self.index.mkdir()
+        self.pending_question = None
         self.patches = [
             patch.object(ui_utils, "DOCUMENTS_DIR", self.documents),
             patch.object(ui_utils, "get_index_path", return_value=self.index),
+            patch.object(chat_input, "render_chat_input", side_effect=self._chat_input),
         ]
         for item in self.patches:
             item.start()
@@ -102,13 +105,23 @@ class StreamlitUITests(unittest.TestCase):
         (self.index / "index.faiss").write_bytes(contents)
         (self.index / "index.pkl").write_bytes(contents)
 
+    def _chat_input(self, *, disabled):
+        self.input_disabled = disabled
+        question, self.pending_question = self.pending_question, None
+        return question
+
+    def _submit(self, question):
+        self.pending_question = question
+        self.app.run()
+
     def test_missing_index_prompts_reload_without_loading_chain(self):
         with patch.object(chat_chain, "create_chat_chain") as create:
             self.app.run()
         self.assertFalse(self.app.exception)
         self.assertEqual(self.app.title[0].value, "Employee Assistant")
+        self.assertFalse(any("policy.docx" in item.value for item in self.app.sidebar.text))
         self.assertTrue(any("Click Reload index" in item.value for item in self.app.info))
-        self.assertTrue(self.app.chat_input[0].disabled)
+        self.assertTrue(self.input_disabled)
         create.assert_not_called()
 
     def test_chat_reload_and_clear_use_new_context_and_keep_visible_history(self):
@@ -129,13 +142,13 @@ class StreamlitUITests(unittest.TestCase):
         with patch.object(chat_chain, "create_chat_chain", side_effect=[first_chain, second_chain]) as create:
             with patch.object(ui_utils, "rebuild_index", side_effect=rebuild):
                 self.app.run()
-                self.app.chat_input[0].set_value("First question").run()
+                self._submit("First question")
                 self.assertFalse(self.app.exception)
                 self.assertEqual(len(self.app.chat_message), 2)
                 self.assertTrue(any("page 1" in item.value for item in self.app.text))
                 first_thread = first_chain.invoke.call_args.kwargs["config"]["configurable"]["thread_id"]
 
-                self.app.chat_input[0].set_value("Follow-up question").run()
+                self._submit("Follow-up question")
                 self.assertEqual(create.call_count, 1)
                 self.assertEqual(
                     first_chain.invoke.call_args.kwargs["config"]["configurable"]["thread_id"],
@@ -149,7 +162,7 @@ class StreamlitUITests(unittest.TestCase):
                 self.assertEqual(len(self.app.chat_message), 4)
                 self.assertTrue(any("context was reset" in item.value for item in self.app.info))
 
-                self.app.chat_input[0].set_value("Second question").run()
+                self._submit("Second question")
                 self.assertFalse(self.app.exception)
                 self.assertEqual(create.call_count, 2)
                 second_thread = second_chain.invoke.call_args.kwargs["config"]["configurable"]["thread_id"]
@@ -176,15 +189,43 @@ class StreamlitUITests(unittest.TestCase):
         second_chain.invoke.return_value = {"answer": "Second answer", "sources": []}
         with patch.object(chat_chain, "create_chat_chain", side_effect=[first_chain, second_chain]):
             self.app.run()
-            self.app.chat_input[0].set_value("First question").run()
+            self._submit("First question")
             first_thread = first_chain.invoke.call_args.kwargs["config"]["configurable"]["thread_id"]
             self._write_index(b"external update")
-            self.app.chat_input[0].set_value("Follow-up").run()
+            self._submit("Follow-up")
             self.assertFalse(self.app.exception)
             self.assertTrue(any("context was reset" in item.value for item in self.app.info))
             second_thread = second_chain.invoke.call_args.kwargs["config"]["configurable"]["thread_id"]
             self.assertNotEqual(first_thread, second_thread)
             self.assertEqual(len(self.app.chat_message), 4)
+
+    def test_exit_clears_history_and_uses_a_new_thread_without_querying_model(self):
+        self._write_index()
+        chain = Mock()
+        chain.invoke.return_value = {"answer": "Answer", "sources": []}
+        with patch.object(chat_chain, "create_chat_chain", return_value=chain):
+            self.app.run()
+            self._submit("First question")
+            first_thread = chain.invoke.call_args.kwargs["config"]["configurable"]["thread_id"]
+            self._submit("/exit")
+            self.assertFalse(self.app.exception)
+            self.assertEqual(len(self.app.chat_message), 0)
+            self.assertEqual(chain.invoke.call_count, 1)
+            self._submit("New question")
+            second_thread = chain.invoke.call_args.kwargs["config"]["configurable"]["thread_id"]
+            self.assertNotEqual(first_thread, second_thread)
+            self.assertEqual(chain.invoke.call_count, 2)
+
+    def test_ijp_is_listed_and_sent_with_optional_text(self):
+        self._write_index()
+        chain = Mock()
+        chain.invoke.return_value = {"answer": "Matching jobs", "sources": []}
+        self.assertIn("/ijp", [command["name"] for command in chat_input.SLASH_COMMANDS])
+        with patch.object(chat_chain, "create_chat_chain", return_value=chain):
+            self.app.run()
+            self._submit("/ijp remote roles")
+        self.assertFalse(self.app.exception)
+        self.assertEqual(chain.invoke.call_args.args[0], {"question": "/ijp remote roles"})
 
 
 if __name__ == "__main__":

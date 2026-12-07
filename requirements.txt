@@ -11,4 +11,4 @@ python-docx
 faiss-cpu
 python-dotenv
 structlog
-streamlit
+streamlit>=1.68.0

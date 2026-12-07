@@ -36,6 +36,28 @@ def get_retrieval_config() -> dict[str, Any]:
     return retrieval_config
 
 
+def get_employee_config() -> dict[str, Any]:
+    """Return the employee details from the backend configuration."""
+    employee = load_config().get("employee")
+    if not isinstance(employee, dict):
+        logger.error("config.employee_invalid")
+        raise ValueError("The 'employee' configuration must be a JSON object")
+    logger.info("config.employee_loaded", field_count=len(employee))
+    return employee
+
+
+def get_employee_detail(field: str) -> Any:
+    """Return one employee detail, raising if the field is invalid or absent."""
+    if not isinstance(field, str) or not field.strip():
+        logger.error("config.employee_field_invalid")
+        raise ValueError("Employee field must be a non-empty string")
+    employee = get_employee_config()
+    if field not in employee:
+        logger.error("config.employee_field_missing")
+        raise KeyError(field)
+    return employee[field]
+
+
 def get_openai_api_key() -> str:
     """Load and return the OpenAI API key from the environment or backend .env."""
     load_dotenv(ENV_PATH, override=False)

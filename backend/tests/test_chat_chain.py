@@ -4,10 +4,14 @@ from io import StringIO
 from unittest.mock import Mock, patch
 
 from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
 from langchain_core.messages import AIMessage
+from langchain_community.vectorstores import FAISS
 
 from app import chat_cli
 from app.rag import chat_chain
+from app.rag.retreival.hybrid_search import hybrid_search
+from app.rag.slash_commands import parse_command
 
 
 class _FakeDocstore:
@@ -121,6 +125,107 @@ class RAGChatChainTests(unittest.TestCase):
                 {"question": "How do I request leave?"},
                 config={"configurable": {}},
             )
+
+    def test_ijp_uses_scoped_sources_and_profile_for_only_that_turn(self):
+        job = Document(
+            page_content="An engineering role",
+            metadata={"source": "KST-Tech-Job-Postings.docx"},
+        )
+        model = _FakeChatModel()
+        chain = chat_chain.create_chat_chain(
+            vector_store=_FakeVectorStore([self.document, job]),
+            chat_model=model,
+        )
+        profile = {
+            "job_title": "Engineer",
+            "skills": ["Python"],
+            "name": "Private Name",
+            "salary": 123456,
+        }
+
+        def search(query, documents, **kwargs):
+            if "metadata_filter" in kwargs:
+                self.assertIn("Python", query)
+                self.assertNotIn("Private Name", query)
+                self.assertTrue(kwargs["metadata_filter"](job.metadata))
+                self.assertFalse(kwargs["metadata_filter"](self.document.metadata))
+                return [(job, 0.5)]
+            return [(self.document, 0.5)]
+
+        with patch.object(chat_chain, "get_employee_config", return_value=profile):
+            with patch.object(chat_chain, "hybrid_search", side_effect=search):
+                result = chain.invoke(
+                    {"question": "/ijp remote roles"},
+                    config={"configurable": {"thread_id": "chat-a"}},
+                )
+                prompt = model.calls[-1][0].content
+                self.assertIn("remote roles", prompt)
+                self.assertIn("Python", prompt)
+                self.assertNotIn("Private Name", prompt)
+                self.assertNotIn("123456", prompt)
+                self.assertEqual(result["sources"][0]["source"], "KST-Tech-Job-Postings.docx")
+                chain.invoke(
+                    {"question": "What is the leave policy?"},
+                    config={"configurable": {"thread_id": "chat-a"}},
+                )
+                self.assertNotIn("Employee professional profile:", model.calls[-1][0].content)
+
+    def test_ijp_without_arguments_and_missing_indexed_jobs(self):
+        with patch.object(chat_chain, "get_employee_config") as employee:
+            with patch.object(chat_chain, "hybrid_search") as search:
+                with self.assertRaisesRegex(ValueError, "Reload index"):
+                    self.chain.invoke(
+                        {"question": "/ijp"},
+                        config={"configurable": {"thread_id": "chat-a"}},
+                    )
+        employee.assert_not_called()
+        search.assert_not_called()
+
+        job = Document(page_content="Engineering role", metadata={"source": "KST-Tech-Job-Postings.pdf"})
+        chain = chat_chain.create_chat_chain(
+            vector_store=_FakeVectorStore([job]), chat_model=self.model
+        )
+        with patch.object(chat_chain, "get_employee_config", return_value={}):
+            with patch.object(chat_chain, "hybrid_search", return_value=[(job, 1)]) as search:
+                chain.invoke(
+                    {"question": "/ijp"},
+                    config={"configurable": {"thread_id": "chat-b"}},
+                )
+        self.assertIn("internal job postings", search.call_args.args[0])
+
+
+class SlashCommandTests(unittest.TestCase):
+    def test_parse_exact_command_tokens_and_trailing_text(self):
+        command, arguments = parse_command("  /IJP   remote roles  ")
+        self.assertEqual(command.name, "/ijp")
+        self.assertEqual(arguments, "remote roles")
+        self.assertEqual(parse_command("/ijp")[1], "")
+        self.assertIsNone(parse_command("/ijp-more test")[0])
+        self.assertIsNone(parse_command("normal question")[0])
+        self.assertEqual(parse_command("/exit now")[0].action, "clear_chat")
+
+    def test_hybrid_filters_all_vector_candidates_before_limiting(self):
+        class Embedding(Embeddings):
+            def embed_documents(self, texts):
+                return [[1.0, 0.0] if text == "job" else [0.0, 0.0] for text in texts]
+
+            def embed_query(self, text):
+                return [0.0, 0.0]
+
+        documents = [
+            Document(page_content=f"policy {i}", metadata={"source": "policy.pdf"})
+            for i in range(10)
+        ]
+        job = Document(page_content="job", metadata={"source": "KST-Tech-Job-Postings.docx"})
+        documents.append(job)
+        store = FAISS.from_documents(documents, Embedding())
+        command, _ = parse_command("/ijp")
+        results = hybrid_search(
+            "job", documents, k=1, candidate_k=2,
+            vector_store=store, metadata_filter=command.matches_source,
+        )
+        self.assertEqual([document for document, _ in results], [job])
+        self.assertAlmostEqual(results[0][1], 2 / 61)
 
 
 class ChatCLITests(unittest.TestCase):

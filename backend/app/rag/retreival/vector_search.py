@@ -1,4 +1,6 @@
 from pathlib import Path
+from collections.abc import Callable
+from typing import Any
 
 from langchain_community.vectorstores import FAISS
 from langchain_core.embeddings import Embeddings
@@ -62,6 +64,7 @@ def vector_search(
     *,
     vector_store: FAISS | None = None,
     embedding_model: Embeddings | None = None,
+    metadata_filter: Callable[[dict[str, Any]], bool] | None = None,
 ) -> list[tuple[Document, float]]:
     """Return the k nearest documents and their FAISS distance scores.
 
@@ -85,7 +88,15 @@ def vector_search(
         else load_faiss_index(embedding_model=embedding_model)
     )
     try:
-        results = store.similarity_search_with_score(query, k=result_limit)
+        if metadata_filter is None:
+            results = store.similarity_search_with_score(query, k=result_limit)
+        else:
+            results = store.similarity_search_with_score(
+                query,
+                k=result_limit,
+                filter=metadata_filter,
+                fetch_k=store.index.ntotal,
+            )
     except OpenAIError as error:
         logger.error("retrieval.vector_query_failed", error_type=type(error).__name__)
         raise

@@ -11,7 +11,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from backend.app.rag.chat_chain import RAGChatChain, create_chat_chain
+from backend.app.rag.slash_commands import parse_command
 from backend.app.utils.logging import get_logger
+from chat_input import render_chat_input
 from ui_utils import (
     DOCUMENTS_DIR,
     INDEX_LOCK,
@@ -57,6 +59,14 @@ def reset_context() -> None:
         st.session_state.context_reset_notice = True
 
 
+def clear_chat() -> None:
+    """Clear displayed messages and start a fresh conversation."""
+    st.session_state.messages = []
+    st.session_state.thread_id = str(uuid4())
+    st.session_state.chain_id = None
+    st.session_state.context_reset_notice = False
+
+
 if "messages" not in st.session_state:
     st.session_state.messages = []
 if "thread_id" not in st.session_state:
@@ -80,14 +90,7 @@ except Exception as error:
 
 with st.sidebar:
     st.header("Documents")
-    if documents:
-        for document in documents:
-            st.text(
-                f"{document.path.relative_to(DOCUMENTS_DIR)} | "
-                f"{document.size:,} bytes | "
-                f"{document.modified.strftime('%Y-%m-%d %H:%M:%S')}"
-            )
-    else:
+    if not documents:
         st.info("No supported documents found.")
 
     st.caption("The folder opens on the machine running this app.")
@@ -133,10 +136,7 @@ with st.sidebar:
             st.warning("Documents changed since last index. Click Reload index.")
 
     if st.button("Clear chat"):
-        st.session_state.messages = []
-        st.session_state.thread_id = str(uuid4())
-        st.session_state.chain_id = None
-        st.session_state.context_reset_notice = False
+        clear_chat()
 
 if fingerprint is None:
     st.info("No FAISS index found. Click Reload index to create it.")
@@ -144,16 +144,21 @@ if fingerprint is None:
 if st.session_state.context_reset_notice:
     st.info("The index changed. Earlier messages remain visible, but chat context was reset.")
 
-for message in st.session_state.messages:
-    render_message(message)
+messages_container = st.container()
+with messages_container:
+    for message in st.session_state.messages:
+        render_message(message)
 
-question = st.chat_input(
-    "Ask me anything about company documents...", disabled=fingerprint is None
-)
-if question:
+question = render_chat_input(disabled=fingerprint is None)
+command, _ = parse_command(question or "")
+if question and command and command.action == "clear_chat":
+    clear_chat()
+    st.rerun()
+elif question:
     user_message = {"role": "user", "content": question}
     st.session_state.messages.append(user_message)
-    render_message(user_message)
+    with messages_container:
+        render_message(user_message)
     try:
         with st.spinner("Thinking..."):
             with INDEX_LOCK:
@@ -178,7 +183,8 @@ if question:
             "sources": result.get("sources", []),
         }
         st.session_state.messages.append(assistant_message)
-        render_message(assistant_message)
+        with messages_container:
+            render_message(assistant_message)
     except Exception as error:
         logger.error("ui.chat_failed", error_type=type(error).__name__)
         st.error(f"Unable to answer the question: {error}")

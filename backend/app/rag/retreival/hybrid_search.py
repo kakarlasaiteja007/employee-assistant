@@ -1,7 +1,8 @@
 import hashlib
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
@@ -40,6 +41,7 @@ def hybrid_search(
     rrf_constant: int | None = None,
     vector_store: FAISS | None = None,
     embedding_model: Embeddings | None = None,
+    metadata_filter: Callable[[dict[str, Any]], bool] | None = None,
 ) -> list[tuple[Document, float]]:
     """Combine BM25 and FAISS rankings with weighted reciprocal rank fusion."""
     retrieval_config = get_retrieval_config()
@@ -92,12 +94,19 @@ def hybrid_search(
     if not math.isfinite(lexical_weight + dense_weight):
         raise ValueError("The sum of search weights must be finite")
 
-    lexical_results = bm25_search(query, documents, k=candidate_limit)
+    scoped_documents = (
+        [document for document in documents if metadata_filter(document.metadata)]
+        if metadata_filter is not None
+        else documents
+    )
+    lexical_results = bm25_search(query, scoped_documents, k=candidate_limit)
+    filter_options = {"metadata_filter": metadata_filter} if metadata_filter is not None else {}
     vector_results = vector_search(
         query,
         k=candidate_limit,
         vector_store=vector_store,
         embedding_model=embedding_model,
+        **filter_options,
     )
 
     fused_scores: dict[str, float] = {}
