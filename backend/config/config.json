@@ -14,7 +14,7 @@
         "skills": ["Java", "AWS", "React JS", "Python", "Springboot"],
         "salary": "20 LPA",
         "job_title": "Senior Software Engineer",
-        "job_rade": "I3",
+        "job_grade": "I3",
         "certifications": ["AWS Practitioner", "Spring Boot Architect", "Gen AI and Agentic AI Specialist", "Javascript Solutions Architect"]
     },
     "vector_store": {
