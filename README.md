@@ -1,17 +1,111 @@
-# employee-assistant
-An interactive chat assistant designed to help employees know about various policies in the company they are working in. 
+# Employee Assistant
+
+## Problem statement
+
+Employees need quick answers to questions spread across company policy documents,
+but finding the relevant passage and checking its source can take time.
+
+## Solution overview
+
+Employee Assistant is a retrieval-augmented chat application for company
+documents. It combines lexical and semantic search, reranks candidate passages,
+and uses an LLM to answer with sources. Conversation history and a rolling
+summary support follow-up questions. The same chat chain powers a Streamlit UI
+and a command-line interface; `/ijp` searches internal job postings using
+selected employee profile fields.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Ingestion
+        Docs[PDF and DOCX documents] --> Loader[Document loader]
+        Loader --> Chunking[Chunking]
+        Chunking --> Embeddings[OpenAI embeddings]
+        Embeddings --> FAISS[(FAISS index and docstore)]
+    end
+    subgraph Chat
+        Query[User query] --> Rewrite[Query rewrite for follow-ups]
+        Rewrite --> BM25[BM25 search]
+        Rewrite --> Vector[FAISS vector search]
+        FAISS --> BM25
+        FAISS --> Vector
+        BM25 --> RRF[Reciprocal rank fusion]
+        Vector --> RRF
+        RRF --> Rerank[Cross-encoder reranking]
+        Rerank --> Gate[Score gate]
+        Gate -->|Pass| LLM[OpenAI LLM]
+        Memory[LangGraph history and summary] --> Rewrite
+        Memory --> LLM
+        LLM --> Result[Answer and sources]
+        Gate -->|Refuse| Result
+        Result --> Streamlit[Streamlit chat]
+        Result --> CLI[CLI chat]
+    end
+```
+
+The score gate applies to normal questions when reranking is enabled. `/ijp`
+uses filtered job-posting candidates and skips the score gate; empty results are
+still refused.
+
+## Technology stack
+
+- **Python**, Streamlit and a shared command-line chat.
+- **LangChain and LangGraph** for document handling, the chat chain, and
+  in-memory conversation history and summaries.
+- **OpenAI** for embeddings and answer generation.
+- **FAISS**, **BM25Plus** and reciprocal rank fusion for hybrid retrieval.
+- **sentence-transformers / PyTorch** for local cross-encoder reranking.
+- **pypdf and python-docx** for document loading; **structlog** for logging.
+
+## Project structure
+
+```text
+employee-assistant/
+|-- backend/
+|   |-- app/
+|   |   |-- chat_cli.py
+|   |   |-- rag/
+|   |   |   |-- ingestion/       # loading, chunking, embeddings
+|   |   |   |-- retreival/       # BM25, FAISS, hybrid search, reranking
+|   |   |   |-- chat_chain.py
+|   |   |   `-- slash_commands.py
+|   |   `-- utils/               # config, citations, FAISS storage, logging
+|   |-- config/config.json
+|   |-- notebooks/rag.ipynb
+|   |-- resources/               # source PDF and DOCX documents
+|   |-- tests/
+|   |-- vectorstores/faiss_index/
+|   `-- .env.example
+|-- frontend/
+|   |-- app.py
+|   |-- chat_input.py
+|   |-- chat_input.js
+|   |-- ui_utils.py
+|   `-- tests/
+|-- requirements.txt
+`-- README.md
+```
+
+## Environment variables
+
+Set `OPENAI_API_KEY` in the process environment or in `backend/.env`. Use
+`backend/.env.example` as the template; never commit your actual key.
 
 ## Running the UI
 
-From the repository root, create a shared environment and start the app:
+From the repository root, create the shared `myenv` environment if needed,
+install dependencies, and start the app:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m streamlit run frontend\app.py
+python -m venv myenv
+.\myenv\Scripts\python.exe -m pip install -r requirements.txt
+if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
+# Edit backend\.env and set OPENAI_API_KEY if it is not already configured.
+.\myenv\Scripts\python.exe -m streamlit run frontend\app.py
 ```
 
-Set `OPENAI_API_KEY` in `backend/.env` or the process environment. **Reload index**
+Do not overwrite an existing `backend/.env`. **Reload index**
 re-embeds supported documents in `backend/resources` and overwrites the
 configured FAISS index. Embedding and chat calls can incur API
 charges. Only load a FAISS index from a trusted source because its docstore uses
@@ -23,8 +117,31 @@ clear the current chat and start a new conversation. Use `/ijp` or
 files named `KST-Tech-Job-Postings.docx` or `KST-Tech-Job-Postings.pdf` in
 `backend/resources` (including subfolders). Click **Reload index** after adding
 or changing these files. The employee's job title, department, experience,
-skills, and certifications from the config are sent to the configured OpenAI
-service for this command; name, employee ID, location, and salary are excluded.
+skills, certifications, and job grade from the config are sent to the configured
+OpenAI service for this command; name, employee ID, location, and salary are
+excluded.
+
+## Sample inputs and outputs
+
+Examples are illustrative; responses depend on the indexed documents and model.
+
+| Input | Example output |
+|---|---|
+| `How many days of leave can be carried forward?` | A document-grounded answer, with supporting files shown under **Sources** if found. |
+| `What is on the cafeteria menu today?` | `I couldn't find this in the company documents.` |
+| `/ijp remote roles` | A list of relevant indexed job postings with fit explanations and sources, if found. |
+
+For an answered policy question, the UI shows the reply and a **Sources**
+expander, for example:
+
+```text
+Assistant: [Answer grounded in the retrieved policy passage]
+Sources: [Policy filename] (page 1)
+```
+
+The bracketed text is a placeholder, not a quoted policy or a guaranteed answer.
+Use `/exit` in Streamlit to clear the chat. The CLI also supports `/summary` to
+view the rolling summary and `/quit` or `/exit` to end the session.
 
 ## Logging
 
@@ -59,7 +176,7 @@ configured FAISS index exists. From the repository root, start the command-line
 chat using the same environment:
 
 ```powershell
-.\.venv\Scripts\python.exe -m backend.app.chat_cli
+.\myenv\Scripts\python.exe -m backend.app.chat_cli
 ```
 
 The Streamlit UI uses the same chain, with a separate thread ID for each chat.
@@ -113,8 +230,8 @@ documents change.
 | Out | How do I cook pasta? | -11.065 | Refuse |
 
 Sample false-refusal rate: 0/8 in-scope questions; sample missed-refusal rate:
-0/6 out-of-scope questions. The -1.5 threshold leaves 0.51 score points above
-the lowest in-scope sample and 2.30 below the highest out-of-scope sample,
+0/6 out-of-scope questions. The -1.5 threshold is 0.51 score points below
+the lowest in-scope sample and 2.30 above the highest out-of-scope sample,
 slightly favoring refusal over unsupported answers. For example, asking “What
 is on the cafeteria menu today?” returns exactly:
 “I couldn't find this in the company documents.”
@@ -127,3 +244,31 @@ internal PDF page metadata remains 0-based. Existing indexes with absolute
 Windows or POSIX paths display by filename until reloaded. Two files with the
 same filename in different subfolders can collide in source metadata and
 citations.
+
+## Key design decisions
+
+- **Hybrid retrieval:** BM25 and FAISS capture complementary lexical and
+  semantic matches; reciprocal rank fusion combines their rankings.
+- **Local reranking:** a cross-encoder scores the candidate pool before final
+  context selection, without a paid reranking API.
+- **Grounding safeguards:** a configurable score gate and refusal instruction
+  reduce unsupported answers; refusals do not display sources.
+- **Shared chat chain:** Streamlit and the CLI use the same retrieval and
+  conversation logic, with separate thread IDs.
+- **Scoped job search:** `/ijp` restricts retrieval to named job-posting files
+  and uses selected professional profile fields.
+
+## Limitations
+
+- OpenAI access and an API key are required for embeddings and chat; API calls
+  can incur charges.
+- Local reranking requires PyTorch and an initial model download. A cached model
+  can be used offline afterward, but OpenAI-backed chat still needs network access.
+- Conversation history and summaries are held in memory and do not survive a
+  process restart. Reloading the index also resets the active backend context.
+- The FAISS docstore uses pickle. Load only indexes created by this application
+  or obtained from a trusted source.
+- Files with the same name in different subfolders can collide in source
+  metadata and citations.
+- The score threshold is based on a small, hand-selected sample. Scores do not
+  guarantee that an answer is supported, and `/ijp` bypasses this score gate.
