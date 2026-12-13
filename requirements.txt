@@ -6,6 +6,7 @@ langchain-text-splitters
 langgraph
 openai
 rank-bm25
+sentence-transformers
 pypdf
 python-docx
 faiss-cpu

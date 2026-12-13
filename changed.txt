@@ -37,7 +37,12 @@ Configuration and environment
   - Chat model: `gpt-4o-mini`.
   - Vector store: FAISS at `vectorstores/faiss_index`, resolved relative to backend.
   - Retrieval: `top_k`, hybrid `candidate_k`, BM25/vector weights, RRF constant,
-    BM25Plus `k1`, `b`, integer `delta`, and reranker `top_k`.
+    BM25Plus `k1`, `b`, integer `delta`, and reranker `enabled`, `model`,
+    `top_k`, and the reranked-score `min_score` gate.
+  - Reranking defaults to enabled with
+    `cross-encoder/ms-marco-MiniLM-L-6-v2`; `candidate_k` controls the hybrid
+    candidate pool, `reranker.top_k` controls final chat context size, and
+    `reranker.min_score` is `-1.5` for regular policy questions.
   - Chunking: `chunk_size` and `chunk_overlap`.
 - `backend/app/utils/config.py`
   Resolves backend config/env paths and provides `load_config`,
@@ -50,8 +55,9 @@ Configuration and environment
 - `.vscode/settings.json` points VS Code at the root `.venv/Scripts/python.exe`.
 - `.gitignore` excludes local env/venv and all `__pycache__/` folders.
 - Root `requirements.txt` lists the shared backend and Streamlit dependencies.
-  The former backend and frontend requirements files were removed. The user will
-  create the shared root `.venv`; setup commands are in `README.md`.
+  It now includes `sentence-transformers` for local cross-encoder reranking.
+  The former backend and frontend requirements files were removed. Setup
+  commands are in `README.md`.
 
 Logging policy
 --------------
@@ -72,6 +78,8 @@ Ingestion and vector storage
   `load_pdf` returns one LangChain Document per PDF page with source/page metadata.
   `load_docx` loads DOCX paragraphs and table rows. `load_documents` accepts a
   file, a directory (recursively finds PDF/DOCX files), or an iterable of paths.
+  New PDF and DOCX documents store only the basename in `source`, not an absolute
+  local path.
 - `backend/app/rag/ingestion/chunking.py`
   `chunk_documents` uses RecursiveCharacterTextSplitter with configured
   chunk size/overlap; optional call arguments override config. Source metadata is
@@ -110,14 +118,37 @@ Retrieval and ranking
   fusion. Its optional metadata filter restricts both rankings before their
   candidate limits. It returns deduplicated (Document, fused score) pairs.
 - `backend/app/rag/retreival/reranker.py`
-  Reranks Documents or (Document, prior score) candidates with configured
-  BM25Plus parameters and reranker top_k; ties retain input order. The chat
-  chain uses hybrid fusion directly and does not call this separate reranker.
+  Reranks Documents or (Document, prior score) candidates with a lazily cached
+  local sentence-transformers `CrossEncoder`; ties retain input order. It reads
+  `retrieval.reranker.enabled`, `model`, and `top_k` from config. When disabled,
+  it preserves hybrid order and truncates to the final limit. The model
+  downloads on first use and is cached; import/download/inference failures are
+  logged without query or document text and propagated to the caller.
+- `backend/app/utils/citations.py` provides shared filename normalization and
+  source labels with 1-based page numbers. The chat context, Streamlit source
+  panel, and CLI use this helper; source dictionaries retain 0-based page values.
+- For regular questions, `backend/app/rag/chat_chain.py` returns the fixed
+  `I couldn't find this in the company documents.` reply without an answer-model
+  call when there are no results or the top reranker score is below `min_score`.
+  The system prompt instructs the model to use exactly that refusal when passages
+  do not answer the question. Refusals return no citations. Empty `/ijp` searches
+  also refuse without an answer-model call, but profile-built `/ijp` queries do
+  not use the score threshold; disabled reranking skips the score gate.
+- `README.md` documents the current threshold, sample tuning scores, and how to
+  retune it offline. On this 8 in-scope / 6 out-of-scope sample, `-1.5` passed
+  all 8 in-scope cases and refused all 6 out-of-scope cases (0/8 sample false
+  refusals; 0/6 sample missed refusals). This small sample is not a general
+  accuracy guarantee.
 - Vector/hybrid search need a persisted FAISS index.
 - `backend/app/rag/chat_chain.py`
   `create_chat_chain()` builds a reusable BM25+FAISS chat chain; `get_chat_chain()`
-  caches one instance for frontends. The chain loads BM25 documents from the
-  FAISS docstore, rewrites follow-up questions for retrieval, and returns
+  caches one instance for frontends. The chain loads documents from the FAISS
+  docstore, rewrites follow-up questions for retrieval, asks hybrid search for
+  the configured `candidate_k` pool, then cross-encoder-reranks that pool before
+  constructing final context. Normal and `/ijp` retrieval both use this flow;
+  `/ijp` filtering remains applied to both hybrid rankings before reranking.
+  The `result_limit` constructor argument overrides the final reranked count.
+  Returned sources come only from the final reranked documents. The chain returns
   `answer`, `sources`, and `summary`. Invoke it with `{"question": ...}` and
   `config={"configurable": {"thread_id": ...}}`; use a unique thread ID per chat.
   LangGraph checkpoints maintain per-thread history and a rolling summary in
@@ -128,7 +159,8 @@ Retrieval and ranking
   interface as the Streamlit UI. From the repository root, run
   `.\.venv\Scripts\python.exe -m backend.app.chat_cli`; `/summary` displays the
   summary and `/quit` or `/exit` ends the chat. Assistant answers have a blank
-  line before and after the response.
+  line before and after the response. CLI and Streamlit citations both use the
+  shared formatter and 1-based page labels.
 - `backend/app/rag/slash_commands.py` defines shared command names, descriptions,
   actions, prompts, source matching, and employee profile fields. Command tokens
   are case-insensitive and can have optional trailing text. `/ijp` searches only
@@ -142,6 +174,10 @@ Retrieval and ranking
 - At the latest local check, the configured FAISS index contained 194 chunks,
   including 72 job-posting chunks. This is a point-in-time observation; reload
   the index after documents change.
+- After approval, the configured index was rebuilt once using the Streamlit
+  pipeline: 15 source files and 194 chunks. All indexed `source` values were
+  verified as bare filenames (no path separators); 72 job-posting chunks were
+  found and a BM25-only `/ijp` check returned five job-only candidates.
 
 Streamlit UI
 ------------
@@ -163,6 +199,9 @@ Streamlit UI
   using Streamlit Components v2, with a live-filtered command menu populated
   from the shared registry. `/exit` clears the UI conversation; `/ijp` accepts
   optional preferences such as `/ijp remote roles`.
+- Source metadata now uses filenames for newly loaded documents. Two same-named
+  files from different subfolders can collide; the UI and CLI also normalize
+  stale absolute Windows/POSIX source paths for display.
 
 Known retrieval observation
 ---------------------------
@@ -173,10 +212,19 @@ Known retrieval observation
 Tests and validation
 --------------------
 - `backend/tests/test_logging.py` checks JSON log output, safe log fields, and
-  logging/error propagation for core operations.
+  logging/error propagation for core operations, including reranker success and
+  failure events and not-found gate metrics without query or document text.
 - `backend/tests/test_chat_chain.py` checks hybrid retrieval invocation, sources,
   per-session history, rolling summaries, CLI spacing, command parsing, `/ijp`
-  prompt/profile isolation, missing sources, and filtered FAISS/BM25 ranking.
+  prompt/profile isolation, missing sources, filtered FAISS/BM25 ranking, and
+  reranked final context/source selection, score-gate refusal/pass behavior,
+  empty results, refusals in history, and citation deduplication.
+- `backend/tests/test_reranker.py` tests cross-encoder score ordering and stable
+  ties, final limits, disabled behavior, invalid inputs/configuration, lazy
+  model caching, finite `min_score` validation, and logged model-load failures
+  using stubs.
+- `backend/tests/test_citations.py` checks Windows/POSIX filename normalization,
+  1-based page labels, and filename-only PDF/DOCX loader metadata.
 - `backend/tests/test_employee_config.py` checks employee configuration helpers.
 - `frontend/tests/test_ui.py` checks document and index helpers, folder opening,
   chat state, index reloads, error handling, cache invalidation, and command
@@ -186,9 +234,14 @@ Tests and validation
   `..\.venv\Scripts\python.exe -m unittest discover -s tests -v`
 - Run frontend tests from the repository root:
   `.\.venv\Scripts\python.exe -m unittest discover -s frontend\tests -v`
-- The latest targeted checks passed 22 Python tests and one JavaScript test using
-  the existing environment. They used fakes or a temporary in-memory FAISS index;
-  live OpenAI calls were not tested. Run the JavaScript test with
+- Latest pre-index validation: 32 backend tests, 10 frontend tests, and one
+  JavaScript test passed. Unit tests use fake cross-encoders and temporary
+  documents; no OpenAI calls were made. The real model tuned `min_score` against
+  the trusted local FAISS docstore using 20 BM25 candidates per question. An
+  end-to-end offline gate smoke check also passed: an out-of-scope question was
+  refused without an answering-model call, and an in-scope question passed to a
+  stub answer model. Temporary dependencies and model cache were outside the
+  repository; `myenv/` was not modified. Run the JavaScript test with
   `node --test frontend\tests\test_chat_input.js`.
 - A reported editor compilation issue in `chat_chain.py` remains unconfirmed:
   Python `py_compile` succeeded and Pyright reported no errors using the backend

@@ -18,7 +18,7 @@ def load_pdf(file_path: str | Path) -> list[Document]:
     path = Path(file_path)
     try:
         reader = PdfReader(str(path))
-        source = str(path.resolve())
+        source = path.name
         documents = [
             Document(
                 page_content=page.extract_text() or "",
@@ -53,7 +53,7 @@ def load_docx(file_path: str | Path) -> list[Document]:
         logger.warning("ingestion.empty_document", document_type="docx")
         return []
     logger.info("ingestion.docx_loaded")
-    return [Document(page_content=text, metadata={"source": str(path.resolve())})]
+    return [Document(page_content=text, metadata={"source": path.name})]
 
 
 def load_documents(source: str | Path | Iterable[str | Path]) -> list[Document]:

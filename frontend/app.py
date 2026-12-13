@@ -12,6 +12,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from backend.app.rag.chat_chain import RAGChatChain, create_chat_chain
 from backend.app.rag.slash_commands import parse_command
+from backend.app.utils.citations import format_source_label
 from backend.app.utils.logging import get_logger
 from chat_input import render_chat_input
 from ui_utils import (
@@ -44,11 +45,7 @@ def render_message(message: dict) -> None:
         if message.get("sources"):
             with st.expander("Sources"):
                 for source in message["sources"]:
-                    page = source.get("page")
-                    label = source.get("source", "Unknown source")
-                    if isinstance(page, int) and not isinstance(page, bool):
-                        label = f"{label} (page {page + 1})"
-                    st.text(str(label))
+                    st.text(format_source_label(source))
 
 
 def reset_context() -> None:

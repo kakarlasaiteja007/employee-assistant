@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 from .rag.chat_chain import get_chat_chain
+from .utils.citations import format_source_label
 
 
 def main() -> None:
@@ -29,12 +30,7 @@ def main() -> None:
         )
         print(f"\nAssistant: {result['answer']}\n")
         if result["sources"]:
-            labels = [
-                f"{source['source']} (page {source['page']})"
-                if source["page"] is not None
-                else source["source"]
-                for source in result["sources"]
-            ]
+            labels = [format_source_label(source) for source in result["sources"]]
             print(f"Sources: {', '.join(labels)}")
 
 

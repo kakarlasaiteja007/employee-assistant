@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..utils.citations import source_filename
+
 
 @dataclass(frozen=True)
 class SlashCommand:
@@ -19,7 +21,7 @@ class SlashCommand:
         source = metadata.get("source")
         if not isinstance(source, str) or not self.source_stem:
             return False
-        path = Path(source)
+        path = Path(source_filename(source))
         return (
             path.stem.casefold() == self.source_stem.casefold()
             and path.suffix.casefold() in {".docx", ".pdf"}

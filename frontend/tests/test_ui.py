@@ -129,7 +129,7 @@ class StreamlitUITests(unittest.TestCase):
         first_chain = Mock()
         first_chain.invoke.return_value = {
             "answer": "First answer",
-            "sources": [{"source": "policy.pdf", "page": 0}],
+            "sources": [{"source": r"C:\policies\policy.pdf", "page": 0}],
         }
         second_chain = Mock()
         second_chain.invoke.return_value = {"answer": "Second answer", "sources": []}
@@ -146,6 +146,7 @@ class StreamlitUITests(unittest.TestCase):
                 self.assertFalse(self.app.exception)
                 self.assertEqual(len(self.app.chat_message), 2)
                 self.assertTrue(any("page 1" in item.value for item in self.app.text))
+                self.assertTrue(any("policy.pdf" in item.value for item in self.app.text))
                 first_thread = first_chain.invoke.call_args.kwargs["config"]["configurable"]["thread_id"]
 
                 self._submit("Follow-up question")
