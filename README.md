@@ -72,7 +72,6 @@ employee-assistant/
 |   |   |   `-- slash_commands.py
 |   |   `-- utils/               # config, citations, FAISS storage, logging
 |   |-- config/config.json
-|   |-- notebooks/rag.ipynb
 |   |-- resources/               # source PDF and DOCX documents
 |   |-- tests/
 |   |-- vectorstores/faiss_index/
