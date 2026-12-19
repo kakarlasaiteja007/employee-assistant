@@ -136,6 +136,12 @@ passages support it.
 - What are the criteria for promotion?
 - How often are compensation reviews conducted?
 - What does the code of conduct prohibit?
+- Can I install any software on my company laptop?
+- How should I report a lost or stolen company device?
+- What are the travel reimbursement limits?
+- When is salary paid?
+- Does every employee receive the same insurance coverage?
+- What is the company's learning or certification reimbursement budget?
 - What travel expenses can employees claim?
 - What benefits are available to employees?
 - `/ijp remote roles`
@@ -148,16 +154,12 @@ the retrieved sources if a response is produced because a document may mention a
 topic incidentally.
 
 - What is today's cafeteria menu?
-- When is payday, and how can I report a missing salary payment?
 - How do I download or correct my payslip?
 - How do I submit tax declarations or investment proofs?
-- Does the company provide an employee loan or salary advance?
-- What is the company's learning or certification reimbursement budget?
 - How do I claim a referral bonus?
 - What are the office parking rules?
 - Is there a company shuttle, and what are its routes?
 - How do I book a meeting room?
-- What is the process for reporting a workplace safety incident?
 - How do I cook pasta?
 
 When retrieved passages do not support an answer, the expected response is
@@ -230,12 +232,12 @@ gate because its profile-built search query is not comparable to a direct user
 question. Disabling reranking also disables score gating; empty results are still
 refused.
 
-The threshold was tuned offline using top-20 BM25 candidates from an earlier
-index and the configured cross-encoder. Since then, documents have been added
-and the index reloaded, so the scores and scope labels below are historical and
-have not been revalidated against the current index. This small, hand-selected
-sample is a starting point, not a general accuracy guarantee; retune after
-changes to the model or source documents.
+The score sample below was retuned on the current FAISS docstore (245 chunks)
+using the top 20 BM25 candidates per question and the configured cross-encoder.
+The added IT, travel, benefits, and FAQ documents make several previously
+out-of-scope topics answerable. This small, hand-selected sample is a starting
+point, not a general accuracy guarantee; retune after changes to the model or
+source documents.
 
 | Scope | Question | Top score | Result at -1.5 |
 |---|---|---:|---|
@@ -247,17 +249,24 @@ changes to the model or source documents.
 | In | What are the criteria for promotion? | 4.412 | Pass |
 | In | How often are compensation reviews conducted? | -0.987 | Pass |
 | In | What does the code of conduct prohibit? | 2.202 | Pass |
-| Out | What is the IT laptop policy? | -3.801 | Refuse |
-| Out | What are the travel reimbursement limits? | -4.803 | Refuse |
-| Out | What health insurance coverage is available? | -6.357 | Refuse |
-| Out | What is on the cafeteria menu today? | -11.219 | Refuse |
-| Out | What is the CEO salary? | -6.157 | Refuse |
-| Out | How do I cook pasta? | -11.065 | Refuse |
+| In | Can I install any software on my company laptop? | 8.538 | Pass |
+| In | How should I report a lost or stolen company device? | 4.649 | Pass |
+| In | What are the travel reimbursement limits? | -0.132 | Pass |
+| In | When is salary paid? | 4.407 | Pass |
+| In | Does every employee receive the same insurance coverage? | 8.606 | Pass |
+| In | What is the company's learning or certification reimbursement budget? | 1.469 | Pass |
+| Out | What is today's cafeteria menu? | -11.108 | Refuse |
+| Out | How do I download or correct my payslip? | -3.578 | Refuse |
+| Out | How do I submit tax declarations or investment proofs? | -7.529 | Refuse |
+| Out | How do I claim an employee referral bonus? | -2.484 | Refuse |
+| Out | What are the office parking rules? | -10.213 | Refuse |
+| Out | Is there a company shuttle, and what are its routes? | -9.510 | Refuse |
+| Out | How do I book a meeting room? | -6.993 | Refuse |
 
-Sample false-refusal rate: 0/8 in-scope questions; sample missed-refusal rate:
-0/6 out-of-scope questions. The -1.5 threshold is 0.51 score points below
-the lowest in-scope sample and 2.30 above the highest out-of-scope sample,
-slightly favoring refusal over unsupported answers in that sample.
+Sample false-refusal rate: 0/14 in-scope questions; sample missed-refusal rate:
+0/7 out-of-scope questions. At `-1.5`, the threshold is 0.51 points below the
+lowest in-scope sample and 0.98 points above the highest-scoring out-of-scope
+sample. The measured rates apply only to these test questions and this index.
 
 ## Citations and source metadata
 
