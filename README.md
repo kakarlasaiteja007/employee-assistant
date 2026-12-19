@@ -120,27 +120,51 @@ skills, certifications, and job grade from the config are sent to the configured
 OpenAI service for this command; name, employee ID, location, and salary are
 excluded.
 
-## Sample inputs and outputs
+## Suggested test questions
 
-Examples are illustrative; responses depend on the indexed documents and model.
+These are test prompts, not captured transcripts. Answers depend on the indexed
+documents and model; an in-scope question should be answered only when retrieved
+passages support it.
 
-| Input | Example output |
-|---|---|
-| `How many days of leave can be carried forward?` | A document-grounded answer, with supporting files shown under **Sources** if found. |
-| `What is on the cafeteria menu today?` | `I couldn't find this in the company documents.` |
-| `/ijp remote roles` | A list of relevant indexed job postings with fit explanations and sources, if found. |
+### In-scope
 
-For an answered policy question, the UI shows the reply and a **Sources**
-expander, for example:
+- How many days of leave can be carried forward?
+- What are the work-from-home eligibility rules?
+- What is the employee notice period?
+- What holidays are on the company holiday list?
+- How is employee attendance recorded and handled?
+- What are the criteria for promotion?
+- How often are compensation reviews conducted?
+- What does the code of conduct prohibit?
+- What travel expenses can employees claim?
+- What benefits are available to employees?
+- `/ijp remote roles`
 
-```text
-Assistant: [Answer grounded in the retrieved policy passage]
-Sources: [Policy filename] (page 1)
-```
+### Out of scope
 
-The bracketed text is a placeholder, not a quoted policy or a guaranteed answer.
-Use `/exit` in Streamlit to clear the chat. The CLI also supports `/summary` to
-view the rolling summary and `/quit` or `/exit` to end the session.
+The following are relevant workplace questions, but target information not
+expected in the current indexed policies. Use them as refusal tests, and review
+the retrieved sources if a response is produced because a document may mention a
+topic incidentally.
+
+- What is today's cafeteria menu?
+- When is payday, and how can I report a missing salary payment?
+- How do I download or correct my payslip?
+- How do I submit tax declarations or investment proofs?
+- Does the company provide an employee loan or salary advance?
+- What is the company's learning or certification reimbursement budget?
+- How do I claim a referral bonus?
+- What are the office parking rules?
+- Is there a company shuttle, and what are its routes?
+- How do I book a meeting room?
+- What is the process for reporting a workplace safety incident?
+- How do I cook pasta?
+
+When retrieved passages do not support an answer, the expected response is
+`I couldn't find this in the company documents.` and no sources should be shown.
+For supported answers, the UI displays source citations in a **Sources**
+expander. Use `/exit` in Streamlit to clear the chat. The CLI also supports
+`/summary` to view the rolling summary and `/quit` or `/exit` to end the session.
 
 ## Logging
 
