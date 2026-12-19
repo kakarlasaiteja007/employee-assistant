@@ -206,10 +206,12 @@ gate because its profile-built search query is not comparable to a direct user
 question. Disabling reranking also disables score gating; empty results are still
 refused.
 
-The threshold was tuned offline using top-20 BM25 candidates from the existing
-index and the configured cross-encoder. This small, hand-selected sample is a
-starting point, not a general accuracy guarantee; retune if the model or source
-documents change.
+The threshold was tuned offline using top-20 BM25 candidates from an earlier
+index and the configured cross-encoder. Since then, documents have been added
+and the index reloaded, so the scores and scope labels below are historical and
+have not been revalidated against the current index. This small, hand-selected
+sample is a starting point, not a general accuracy guarantee; retune after
+changes to the model or source documents.
 
 | Scope | Question | Top score | Result at -1.5 |
 |---|---|---:|---|
@@ -231,9 +233,7 @@ documents change.
 Sample false-refusal rate: 0/8 in-scope questions; sample missed-refusal rate:
 0/6 out-of-scope questions. The -1.5 threshold is 0.51 score points below
 the lowest in-scope sample and 2.30 above the highest out-of-scope sample,
-slightly favoring refusal over unsupported answers. For example, asking “What
-is on the cafeteria menu today?” returns exactly:
-“I couldn't find this in the company documents.”
+slightly favoring refusal over unsupported answers in that sample.
 
 ## Citations and source metadata
 
